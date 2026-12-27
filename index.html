@@ -1,0 +1,185 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Zombie Survival</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#101820;color:white;font-family:Arial}
+#hud{position:absolute;top:12px;left:12px;z-index:2;background:#111b;padding:12px;border-radius:12px}
+#controls{position:absolute;bottom:25px;width:100%;display:flex;justify-content:space-between;padding:20px;z-index:2}
+button{background:#e04b35;color:white;border:0;border-radius:14px;padding:17px;font-size:16px;font-weight:bold}
+#stick{width:115px;height:115px;border-radius:50%;background:#ffffff44;border:2px solid white;touch-action:none}
+#stick span{display:block;width:42px;height:42px;background:#fff;border-radius:50%;margin:34px}
+#message{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:26px;text-align:center;z-index:3}
+</style>
+</head>
+<body>
+<div id="hud">
+  <b>🧟 ZOMBIE SURVIVAL</b><br>
+  Health: <span id="health">100</span><br>
+  Score: <span id="score">0</span><br>
+  Wave: <span id="wave">1</span>
+</div>
+<div id="message">SURVIVE THE NIGHT</div>
+<div id="controls">
+  <div id="stick"><span></span></div>
+  <button id="pulse">PULSE</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x182631);
+scene.fog=new THREE.Fog(0x182631,15,65);
+
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,100);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x333344,2));
+const light=new THREE.DirectionalLight(0xffffff,2);
+light.position.set(5,12,5);
+scene.add(light);
+
+const floor=new THREE.Mesh(
+ new THREE.PlaneGeometry(200,200),
+ new THREE.MeshStandardMaterial({color:0x343b3d})
+);
+floor.rotation.x=-Math.PI/2;
+scene.add(floor);
+
+for(let i=0;i<35;i++){
+ const h=5+Math.random()*10;
+ const b=new THREE.Mesh(
+  new THREE.BoxGeometry(3,h,3),
+  new THREE.MeshStandardMaterial({color:0x263c48})
+ );
+ b.position.set((Math.random()-.5)*65,h/2,(Math.random()-.5)*65);
+ scene.add(b);
+}
+
+const player=new THREE.Group();
+const body=new THREE.Mesh(
+ new THREE.CapsuleGeometry(.5,.8,4,8),
+ new THREE.MeshStandardMaterial({color:0x28a9ff})
+);
+body.position.y=1;
+player.add(body);
+scene.add(player);
+
+const zombies=[];
+let health=100,score=0,wave=1,gameOver=false;
+const clock=new THREE.Clock();
+
+function spawnZombie(){
+ const z=new THREE.Group();
+ const material=new THREE.MeshStandardMaterial({color:0x62a34a});
+ const torso=new THREE.Mesh(new THREE.BoxGeometry(.8,1.2,.5),material);
+ torso.position.y=1;
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.35,12,12),material);
+ head.position.y=1.8;
+ z.add(torso,head);
+ z.position.set((Math.random()-.5)*35,0,-15-Math.random()*20);
+ scene.add(z);
+ zombies.push(z);
+}
+for(let i=0;i<5;i++)spawnZombie();
+
+let moveX=0,moveZ=0;
+const keys={};
+onkeydown=e=>keys[e.key.toLowerCase()]=true;
+onkeyup=e=>keys[e.key.toLowerCase()]=false;
+
+const stick=document.getElementById("stick");
+const knob=stick.querySelector("span");
+stick.addEventListener("pointerdown",e=>stick.setPointerCapture(e.pointerId));
+stick.addEventListener("pointermove",e=>{
+ if(!stick.hasPointerCapture(e.pointerId))return;
+ const r=stick.getBoundingClientRect();
+ moveX=Math.max(-1,Math.min(1,(e.clientX-r.left-r.width/2)/40));
+ moveZ=Math.max(-1,Math.min(1,(e.clientY-r.top-r.height/2)/40));
+ knob.style.transform=`translate(${moveX*30}px,${moveZ*30}px)`;
+});
+function resetStick(){
+ moveX=moveZ=0;
+ knob.style.transform="";
+}
+stick.addEventListener("pointerup",resetStick);
+stick.addEventListener("pointercancel",resetStick);
+
+document.getElementById("pulse").onclick=()=>{
+ if(gameOver)return;
+ for(let i=zombies.length-1;i>=0;i--){
+  const z=zombies[i];
+  if(z.position.distanceTo(player.position)<5){
+   scene.remove(z);
+   zombies.splice(i,1);
+   score+=10;
+  }
+ }
+ document.getElementById("score").textContent=score;
+};
+
+let spawnTimer=0;
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.05);
+ if(!gameOver){
+  let x=moveX,z=moveZ;
+  if(keys.w||keys.arrowup)z-=1;
+  if(keys.s||keys.arrowdown)z+=1;
+  if(keys.a||keys.arrowleft)x-=1;
+  if(keys.d||keys.arrowright)x+=1;
+  const len=Math.hypot(x,z)||1;
+  player.position.x+=x/len*6*dt;
+  player.position.z+=z/len*6*dt;
+
+  camera.position.lerp(
+   new THREE.Vector3(player.position.x,6,player.position.z+9),.08
+  );
+  camera.lookAt(player.position.x,1,player.position.z);
+
+  for(const zombie of zombies){
+   const dx=player.position.x-zombie.position.x;
+   const dz=player.position.z-zombie.position.z;
+   const d=Math.hypot(dx,dz);
+   if(d>1.5){
+    zombie.position.x+=dx/d*1.5*dt;
+    zombie.position.z+=dz/d*1.5*dt;
+   }else{
+    health=Math.max(0,health-12*dt);
+    document.getElementById("health").textContent=Math.floor(health);
+   }
+  }
+
+  spawnTimer+=dt;
+  if(spawnTimer>5){
+   spawnTimer=0;
+   spawnZombie();
+  }
+  if(health<=0){
+   gameOver=true;
+   document.getElementById("message").innerHTML="GAME OVER<br>Score: "+score+"<br><button onclick='location.reload()'>PLAY AGAIN</button>";
+  }
+  if(score>=50)wave=2;
+  document.getElementById("wave").textContent=wave;
+ }
+ renderer.render(scene,camera);
+}
+camera.position.set(0,6,9);
+animate();
+
+onresize=()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+};
+document.getElementById("message").onclick=()=>document.getElementById("message").style.display="none";
+</script>
+</body>
+</html>
